@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyber-Physics Lab: Induction 2026</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        :root { --accent: #00ffcc; --danger: #ff0055; --bg: #050508; }
+        body { margin: 0; overflow: hidden; font-family: 'Orbitron', sans-serif; background: var(--bg); }
+        
+        /* HUD UI */
+        #hud {
+            position: absolute; top: 20px; left: 20px;
+            color: var(--accent); pointer-events: none;
+            text-transform: uppercase; letter-spacing: 2px;
+        }
+        .data-box {
+            background: rgba(0, 255, 204, 0.05);
+            border: 1px solid var(--accent);
+            padding: 15px; border-radius: 4px;
+            margin-top: 10px; backdrop-filter: blur(5px);
+        }
+        #current-val { font-size: 32px; font-weight: bold; text-shadow: 0 0 10px var(--accent); }
+
+        /* Floating Controls */
+        #controls {
+            position: absolute; bottom: 30px; right: 30px;
+            display: flex; flex-direction: column; gap: 15px;
+        }
+        .btn {
+            background: transparent; border: 1px solid var(--accent);
+            color: var(--accent); padding: 12px 25px; cursor: pointer;
+            text-transform: uppercase; font-size: 11px; transition: all 0.3s;
+            pointer-events: auto; clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%);
+        }
+        .btn:hover { background: var(--accent); color: #000; box-shadow: 0 0 20px var(--accent); }
+        .btn.active { border-color: var(--danger); color: var(--danger); }
+        
+        .slider-wrap { color: #fff; font-size: 10px; display: flex; flex-direction: column; gap: 5px; }
+        input[type=range] { width: 150px; accent-color: var(--accent); pointer-events: auto; }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<div id="hud">
+    <div style="font-size: 12px; opacity: 0.7;">Quantum Induction Lab // V12</div>
+    <div class="data-box">
+        <div style="font-size: 10px;">Inducted Current (Ic)</div>
+        <div id="current-val">0.000</div>
+        <div id="status-text" style="font-size: 9px; margin-top: 5px;">SYSTEM: STANDBY</div>
+    </div>
+</div>
+
+<div id="controls">
+    <div class="slider-wrap">
+        <span>RESISTANCE (R)</span>
+        <input type="range" id="resRange" min="5" max="100" value="50">
+    </div>
+    <button id="switchBtn" class="btn">Link Circuit</button>
+    <button id="flipBtn" class="btn">Invert Poles</button>
+</div>
+
+<script>
+    let scene, camera, renderer, controls;
+    let needle, arrows = [];
+    let isClosed = false, isFlipped = false;
+    let resistance = 50, currentMain = 0, inductionI = 0, prevCurrentMain = 0;
+    let magnet, coilGroup, kLever;
+
+    init();
+    animate();
+
+    function init() {
+        scene = new THREE.Scene();
+        
+        // Camera & Renderer
+        camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(20, 15, 25);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // Lights
+        scene.add(new THREE.AmbientLight(0x404040, 0.5));
+        const pLight = new THREE.PointLight(0x00ffcc, 1, 100);
+        pLight.position.set(10, 10, 10);
+        scene.add(pLight);
+
+        // Grid Floor
+        const grid = new THREE.GridHelper(40, 40, 0x00ffcc, 0x111111);
+        grid.position.y = -2;
+        scene.add(grid);
+
+        // 1. Futuristic Coil
+        coilGroup = new THREE.Group();
+        const core = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.8, 0.8, 6, 4, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0x222222, wireframe: true })
+        );
+        coilGroup.add(core);
+
+        const helixPoints = [];
+        for(let i=0; i<=500; i++){
+            let t = i/500;
+            helixPoints.push(new THREE.Vector3(Math.cos(t*40)*1.2, t*5-2.5, Math.sin(t*40)*1.2));
+        }
+        const helixGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helixPoints), 500, 0.05, 8, false);
+        const coilMesh = new THREE.Mesh(helixGeo, new THREE.MeshStandardMaterial({ 
+            color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.5, metalness: 1, roughness: 0 
+        }));
+        coilGroup.add(coilMesh);
+        coilGroup.position.set(-10, 0, 0);
+        scene.add(coilGroup);
+
+        // 2. Neon Magnet
+        magnet = new THREE.Group();
+        const m1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1, 2), new THREE.MeshBasicMaterial({ color: 0x00ffcc, wireframe: true }));
+        m1.position.z = -1;
+        const m2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1, 2), new THREE.MeshBasicMaterial({ color: 0xff0055, wireframe: true }));
+        m2.position.z = 1;
+        magnet.add(m1, m2);
+        magnet.position.set(-10, 6, 0);
+        scene.add(magnet);
+
+        // 3. Virtual Ammeter
+        const meterBody = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 0.5), new THREE.MeshBasicMaterial({ color: 0x111111 }));
+        meterBody.position.set(12, 2, 0);
+        scene.add(meterBody);
+        
+        const needleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2);
+        needle = new THREE.Mesh(needleGeo, new THREE.MeshBasicMaterial({ color: 0xff0055 }));
+        needle.position.set(12, 1.5, 0.3);
+        needle.geometry.translate(0, 1, 0);
+        scene.add(needle);
+
+        // 4. Circuit Paths (Neon Tubes)
+        const pathPoints = [
+            [new THREE.Vector3(-10, -2.5, 0), new THREE.Vector3(-10, -4, 5), new THREE.Vector3(12, -4, 5), new THREE.Vector3(12, 0, 0)],
+            [new THREE.Vector3(-10, 2.5, 0), new THREE.Vector3(-10, 4, -5), new THREE.Vector3(12, 4, -5), new THREE.Vector3(12, 3, 0)]
+        ];
+
+        pathPoints.forEach(pts => {
+            const curve = new THREE.CatmullRomCurve3(pts);
+            const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.03, 8, false), new THREE.MeshBasicMaterial({ color: 0x333333 }));
+            scene.add(tube);
+            for(let i=0; i<6; i++) createEnergyPulse(curve);
+        });
+
+        // Event Listeners
+        document.getElementById('switchBtn').onclick = function() {
+            isClosed = !isClosed;
+            this.classList.toggle('active');
+            this.textContent = isClosed ? "Break Link" : "Link Circuit";
+            document.getElementById('status-text').textContent = isClosed ? "SYSTEM: ACTIVE" : "SYSTEM: STANDBY";
+        };
+
+        document.getElementById('flipBtn').onclick = () => {
+            isFlipped = !isFlipped;
+            magnet.rotation.y = isFlipped ? Math.PI : 0;
+        };
+
+        document.getElementById('resRange').oninput = (e) => resistance = e.target.value;
+    }
+
+    function createEnergyPulse(curve) {
+        const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshBasicMaterial({ color: 0x00ffcc }));
+        pulse.visible = false;
+        arrows.push({ mesh: pulse, curve: curve, t: Math.random() });
+        scene.add(pulse);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+
+        // Logic Faraday/Lenz
+        let targetI = isClosed ? (50 / resistance) : 0;
+        currentMain += (targetI - currentMain) * 0.1;
+        let deltaI = currentMain - prevCurrentMain;
+        inductionI = deltaI * (isFlipped ? -15.0 : 15.0);
+
+        // Update UI & Meter
+        document.getElementById('current-val').textContent = Math.abs(inductionI).toFixed(3);
+        needle.rotation.z += (-inductionI * 1.2 - needle.rotation.z) * 0.1;
+
+        // Energy pulses
+        arrows.forEach(a => {
+            if(currentMain > 0.05) {
+                a.mesh.visible = true;
+                let dir = isFlipped ? -1 : 1;
+                a.t += currentMain * 0.005 * dir;
+                if(a.t > 1) a.t = 0; if(a.t < 0) a.t = 1;
+                a.mesh.position.copy(a.curve.getPoint(a.t));
+                a.mesh.material.color.setHex(isFlipped ? 0xff0055 : 0x00ffcc);
+            } else { a.mesh.visible = false; }
+        });
+
+        prevCurrentMain = currentMain;
+        renderer.render(scene, camera);
+    }
+
+    window.onresize = () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+</script>
+</body>
+</html>
